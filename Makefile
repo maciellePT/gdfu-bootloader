@@ -59,7 +59,7 @@ ifeq ($(GDFU_DUAL),1)
 ifneq ($(GFSK_DFU_ENABLED),1)
 $(error GDFU_DUAL=1 requires GFSK_DFU_ENABLED=1)
 endif
-BOOTLOADER_VERSION := $(BOOTLOADER_VERSION)-dual
+BOOTLOADER_VERSION := $(BOOTLOADER_VERSION)-dual-r2
 endif
 
 # compiled file name

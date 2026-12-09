@@ -22,6 +22,7 @@
 #include "bootloader_types.h"
 #include "pstorage.h"
 #include "nrf_mbr.h"
+#include <string.h>
 #include "dfu_init.h"
 #include "sdk_common.h"
 
@@ -112,6 +113,23 @@ static void dfu_prepare_func_app_erase(uint32_t image_size)
     // reason). NRF5200_DFU_ENABLE_OPTION_DATA kills the old lazy-erase path.
     dfu_image_page_count = NRFX_CEIL_DIV(m_image_size, CODE_PAGE_SIZE);
     if (dfu_image_page_count < 1) dfu_image_page_count = 1;
+
+#if defined(GDFU_DUAL)
+    // BLE transport: the SoftDevice is running, so flash must go through it (pstorage) and must
+    // not block the CPU for seconds (a ~7 s blocking NVMC erase drops the BLE link). Use the
+    // OTAFIX lazy erase: every page is erased (via the SoftDevice) right before it is first
+    // written, so a re-session still never writes over programmed bits.
+    if ( is_ota() )
+    {
+        static uint8_t dfu_page_erased_static[256];
+        dfu_page_erased = dfu_page_erased_static;
+        memset(dfu_page_erased, 0, dfu_image_page_count);
+
+        uint32_t err_code = pstorage_clear(&m_storage_handle_app, CODE_PAGE_SIZE);
+        APP_ERROR_CHECK(err_code);
+        return;
+    }
+#endif
 
     dfu_page_erased = NULL;
 
