@@ -182,7 +182,10 @@ int gdfu_radio_init(void)
   nrf_gpio_pin_clear(SX1262_RESET_PIN);
   nrf_delay_ms(2);
   nrf_gpio_pin_set(SX1262_RESET_PIN);
-  nrf_delay_ms(15);
+#ifndef SX1262_RESET_DELAY_MS
+#define SX1262_RESET_DELAY_MS 15
+#endif
+  nrf_delay_ms(SX1262_RESET_DELAY_MS);
 
   uint8_t standby[2] = { SX1262_SET_STANDBY, 0x00 };
   if (cmd_write(standby, sizeof(standby)) != 0) return -1;

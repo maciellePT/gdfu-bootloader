@@ -103,6 +103,7 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | 5 | `wiscore_rak4631_board` |
 | 6 | `xiao_nrf52840_ble` |
 | 7 | `xiao_nrf52840_ble_sense` |
+| 9 | `black_sky_bridge` |
 
 ## Sessions, sequence, and offset rules
 
