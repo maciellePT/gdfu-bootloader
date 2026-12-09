@@ -251,7 +251,17 @@ APP_TIMER_DEF(_dual_slot_timer);
 static void dual_slot_timeout(void* ctx) {
   (void) ctx;
   if (_ota_connected) return;  // a phone is connected: let the update run
-  NRF_POWER->GPREGRET = bootloader_app_is_valid() ? DFU_MAGIC_SKIP : DFU_MAGIC_GFSK_RESET;
+  uint32_t const magic = bootloader_app_is_valid() ? DFU_MAGIC_SKIP : DFU_MAGIC_GFSK_RESET;
+  // Runs in thread mode (app_timer uses the scheduler). POWER is SoftDevice-restricted while
+  // the SD is enabled, so go through the SD API.
+  uint8_t sd_en = 0;
+  sd_softdevice_is_enabled(&sd_en);
+  if (sd_en) {
+    sd_power_gpregret_clr(0, 0xFFFFFFFF);
+    sd_power_gpregret_set(0, magic);
+    sd_nvic_SystemReset();
+  }
+  NRF_POWER->GPREGRET = magic;
   NVIC_SystemReset();
 }
 static void dual_ble_slot_timer_start(void) {
