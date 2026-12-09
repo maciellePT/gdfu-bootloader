@@ -1,3 +1,6 @@
+#ifndef GDFU_DUAL_SLOT_MS
+#define GDFU_DUAL_SLOT_MS (5UL * 60UL * 1000UL)
+#endif
 #include "dfu_transport_radio.h"
 
 #include <stdbool.h>
@@ -286,6 +289,15 @@ uint32_t dfu_transport_radio_update_start(void)
       NRF_POWER->GPREGRET = DFU_MAGIC_SKIP;
       NVIC_SystemReset();
     }
+#if defined(GDFU_DUAL)
+    if (advertising && !upload_attempted && !bootloader_app_is_valid() &&
+        (board_millis() - entered_ms) >= GDFU_DUAL_SLOT_MS)
+    {
+      gdfu_radio_sleep();
+      NRF_POWER->GPREGRET = 0xA8;  // DFU_MAGIC_OTA_RESET: BLE OTA slot
+      NVIC_SystemReset();
+    }
+#endif
     if (advertising != led_advertising)
     {
       // Beacon blink only while idling for a connection; otherwise stock LED.

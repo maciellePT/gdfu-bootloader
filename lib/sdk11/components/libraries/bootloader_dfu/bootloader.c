@@ -274,7 +274,12 @@ void bootloader_dfu_update_process(dfu_update_status_t update_status)
   {
     // Timeout has occurred. Close the connection with the DFU Controller.
     uint32_t err_code;
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GDFU_DUAL)
+    extern bool _gfsk_dfu;
+    if ( _gfsk_dfu )      err_code = dfu_transport_radio_close();
+    else if ( is_ota() )  err_code = dfu_transport_ble_close();
+    else                  err_code = dfu_transport_serial_close();
+#elif defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
     err_code = dfu_transport_radio_close();
 #else
     if ( is_ota() )
@@ -350,7 +355,12 @@ uint32_t bootloader_dfu_start(bool ota, uint32_t timeout_ms, bool cancel_timeout
     err_code = dfu_transport_serial_update_start();
   } else
   {
+#if defined(GDFU_DUAL)
+    extern bool _gfsk_dfu;
+    err_code = _gfsk_dfu ? dfu_transport_radio_update_start() : dfu_transport_ble_update_start();
+#else
     err_code = dfu_transport_radio_update_start();
+#endif
   }
 #else
   if ( ota )

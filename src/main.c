@@ -65,6 +65,7 @@
 #include "pstorage_platform.h"
 #include "nrf_mbr.h"
 #include "pstorage.h"
+#include "app_timer.h"
 #include "nrfx_nvmc.h"
 
 #ifdef NRF_USBD
@@ -110,6 +111,17 @@ extern void tusb_hal_nrf_power_event(uint32_t event);
 #define DFU_MAGIC_OTA_RESET             0xA8
 #define DFU_MAGIC_SERIAL_ONLY_RESET     0x4e
 #define DFU_MAGIC_UF2_RESET             0x57
+#define DFU_MAGIC_GFSK_RESET            0x47  // GDFU_DUAL: enter GFSK radio DFU ('G')
+
+// GDFU_DUAL: both OTA transports are linked; one is picked at runtime.
+#if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1) || defined(GDFU_DUAL)
+  #define HAS_BLE_DFU 1
+#else
+  #define HAS_BLE_DFU 0
+#endif
+#ifndef GDFU_DUAL_SLOT_MS
+  #define GDFU_DUAL_SLOT_MS (5UL * 60UL * 1000UL)  // no app: alternate BLE <-> GFSK every 5 min
+#endif
 
 #define DFU_DBL_RESET_MAGIC             0x5A1AD5      // SALADS
 #define DFU_DBL_RESET_APP               0x4ee5677e
@@ -141,8 +153,14 @@ bool _ota_dfu = false;
 bool _ota_connected = false;
 bool _sd_inited = false;
 
+#if defined(GDFU_DUAL)
+bool _gfsk_dfu = false;  // true: radio (GFSK) transport, false: BLE transport (when _ota_dfu)
+#endif
+
 bool is_ota(void) {
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GDFU_DUAL)
+  return _ota_dfu && !_gfsk_dfu;
+#elif defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
   return false;
 #else
   return _ota_dfu;
@@ -150,7 +168,7 @@ bool is_ota(void) {
 }
 
 static void check_dfu_mode(void);
-#if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1)
+#if HAS_BLE_DFU
 static uint32_t ble_stack_init(void);
 #endif
 
@@ -225,6 +243,23 @@ int main(void) {
   NVIC_SystemReset();
 }
 
+#if defined(GDFU_DUAL)
+// BLE slot: if no phone connects within GDFU_DUAL_SLOT_MS, leave BLE DFU so a remote board is
+// never stuck waiting for Bluetooth: back to the firmware if it is valid, otherwise hand over
+// to GFSK radio DFU (which hands back to BLE after its own slot while there is no firmware).
+APP_TIMER_DEF(_dual_slot_timer);
+static void dual_slot_timeout(void* ctx) {
+  (void) ctx;
+  if (_ota_connected) return;  // a phone is connected: let the update run
+  NRF_POWER->GPREGRET = bootloader_app_is_valid() ? DFU_MAGIC_SKIP : DFU_MAGIC_GFSK_RESET;
+  NVIC_SystemReset();
+}
+static void dual_ble_slot_timer_start(void) {
+  app_timer_create(&_dual_slot_timer, APP_TIMER_MODE_REPEATED, dual_slot_timeout);
+  app_timer_start(_dual_slot_timer, APP_TIMER_TICKS(GDFU_DUAL_SLOT_MS), NULL);
+}
+#endif
+
 static void check_dfu_mode(void) {
   uint32_t const gpregret = NRF_POWER->GPREGRET;
 
@@ -238,12 +273,18 @@ static void check_dfu_mode(void) {
   bool const serial_only_dfu = (gpregret == DFU_MAGIC_SERIAL_ONLY_RESET);
   bool const uf2_dfu         = (gpregret == DFU_MAGIC_UF2_RESET);
   bool const dfu_skip        = (gpregret == DFU_MAGIC_SKIP);
+#if defined(GDFU_DUAL)
+  bool const gfsk_req        = (gpregret == DFU_MAGIC_GFSK_RESET);
+  bool const ble_req         = _ota_dfu;  // 0xA8 / 0xB1 (OTAFIX / MeshCore "start ota")
+#else
+  bool const gfsk_req        = false;
+#endif
 
   bool const reason_reset_pin = (NRF_POWER->RESETREAS & POWER_RESETREAS_RESETPIN_Msk) ? true : false;
   bool const double_reset = ((*dbl_reset_mem) == DFU_DBL_RESET_MAGIC) && reason_reset_pin;
 
   // start either serial, uf2 or ble
-  bool dfu_start = _ota_dfu || serial_only_dfu || uf2_dfu ||
+  bool dfu_start = _ota_dfu || gfsk_req || serial_only_dfu || uf2_dfu ||
                    (((*dbl_reset_mem) == DFU_DBL_RESET_MAGIC) && reason_reset_pin);
 
   // Clear GPREGRET if it is our values
@@ -254,7 +295,8 @@ static void check_dfu_mode(void) {
 
   /*------------- Determine DFU mode (Serial, OTA, FRESET or normal) -------------*/
   // DFU button pressed
-  dfu_start = dfu_start || button_pressed(BUTTON_DFU);
+  bool const button_dfu = button_pressed(BUTTON_DFU);
+  dfu_start = dfu_start || button_dfu;
 
   // DFU + FRESET are pressed --> OTA
   _ota_dfu = _ota_dfu || (button_pressed(BUTTON_DFU) && button_pressed(BUTTON_FRESET));
@@ -297,7 +339,37 @@ static void check_dfu_mode(void) {
 
   // Enter DFU mode accordingly to input
   if (dfu_start || !valid_app) {
-#if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
+#if defined(GDFU_DUAL)
+    bool const usb_dfu = serial_only_dfu || uf2_dfu || double_reset;
+    if (usb_dfu) {
+      led_state(STATE_USB_UNMOUNTED);
+      usb_init(serial_only_dfu);
+      if (double_reset) {
+        bootloader_dfu_start(false, 0, false);       // no timeout: user action
+      } else {
+        bootloader_dfu_start(false, 3000, true);     // restart into app if USB not enumerated
+      }
+    } else {
+      // Radio: explicit request ("start gdfu"), or no firmware and nothing else asked (remote
+      // recovery starts on the radio). BLE: "start ota" (0xA8/0xB1) or the USER button.
+      _gfsk_dfu = gfsk_req || (!valid_app && !ble_req && !button_dfu);
+      _ota_dfu = true;
+      if (_gfsk_dfu) {
+        if (_sd_inited) { sd_softdevice_disable(); _sd_inited = false; }
+        led_state(STATE_GFSK_ADVERTISING);
+        bootloader_dfu_start(true, 0, false);
+      } else {
+        led_state(STATE_BLE_DISCONNECTED);
+        if (!_sd_inited) mbr_init_sd();
+        _sd_inited = true;
+        ble_stack_init();
+        dual_ble_slot_timer_start();
+        bootloader_dfu_start(true, 0, false);
+        sd_softdevice_disable();
+      }
+    }
+    usb_teardown();
+#elif defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
     // USB DFU (serial + UF2/MSC) stays available in every build: double-reset or
     // the serial/UF2 GPREGRET magics select USB instead of the GFSK radio transport.
     bool const usb_dfu = serial_only_dfu || uf2_dfu || double_reset;
@@ -357,7 +429,7 @@ static void check_dfu_mode(void) {
   }
 }
 
-#if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1)
+#if HAS_BLE_DFU
 // Initializes the SotdDevice by following SD specs section
 // "Master Boot Record and SoftDevice initializaton procedure"
 static uint32_t ble_stack_init(void) {
@@ -467,7 +539,7 @@ uint32_t proc_ble(void) {
         break;
     }
 
-#if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1)
+#if HAS_BLE_DFU
     // from dfu_transport_ble
     extern void ble_evt_dispatch(ble_evt_t* p_ble_evt);
     ble_evt_dispatch(evt);

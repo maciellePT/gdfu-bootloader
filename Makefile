@@ -53,10 +53,19 @@ ifeq ($(GFSK_DFU_ENABLED),1)
 BOOTLOADER_VERSION := $(if $(filter gdfu-%,$(BUILD_VERSION)),$(BUILD_VERSION),gdfu-$(BUILD_VERSION))
 endif
 
+# GDFU_DUAL=1 (requires GFSK_DFU_ENABLED=1): BLE OTA (OTAFIX) *and* GFSK radio DFU in one image,
+# selected at runtime. USB CDC serial DFU (nrfutil) is dropped to fit; USB UF2 drag & drop stays.
+ifeq ($(GDFU_DUAL),1)
+ifneq ($(GFSK_DFU_ENABLED),1)
+$(error GDFU_DUAL=1 requires GFSK_DFU_ENABLED=1)
+endif
+BOOTLOADER_VERSION := $(BOOTLOADER_VERSION)-dual
+endif
+
 # compiled file name
 GDFU_PROFILE ?= 1
 GDFU_FREQUENCY = $(word $(GDFU_PROFILE),433 868 915)
-OUT_NAME = $(BOARD)_bootloader-$(BUILD_VERSION)$(if $(filter 1,$(GFSK_DFU_ENABLED)),_$(GDFU_FREQUENCY))
+OUT_NAME = $(BOARD)_bootloader-$(BUILD_VERSION)$(if $(filter 1,$(GFSK_DFU_ENABLED)),_$(GDFU_FREQUENCY))$(if $(filter 1,$(GDFU_DUAL)),_dual)
 
 # merged file = compiled + sd
 MERGED_FILE = $(OUT_NAME)_$(SD_NAME)_$(SD_VERSION)
@@ -115,6 +124,10 @@ BUILD = _build/build-$(BOARD)
 # Make doesn't track CFLAGS; keep GFSK and stock objects apart.
 ifeq ($(GFSK_DFU_ENABLED),1)
 BUILD := $(BUILD)-gfsk
+endif
+ifeq ($(GDFU_DUAL),1)
+BUILD := $(BUILD)-dual
+CFLAGS += -DGDFU_DUAL=1
 endif
 ifneq ($(GDFU_PROFILE),)
 BUILD := $(BUILD)-profile$(GDFU_PROFILE)
@@ -178,11 +191,15 @@ C_SRC += $(NRFX_PATH)/mdk/system_$(MCU_SUB_VARIANT).c
 C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/bootloader.c
 C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/bootloader_settings.c
 C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/bootloader_util.c
+ifeq ($(GDFU_DUAL),1)
+C_SRC += src/dual_serial_stub.c
+else
 C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/dfu_transport_serial.c
+endif
 C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/dfu_single_bank.c
 C_SRC += $(SDK11_PATH)/drivers_nrf/pstorage/pstorage_raw.c
 
-ifneq ($(GFSK_DFU_ENABLED),1)
+ifneq ($(GFSK_DFU_ENABLED)$(GDFU_DUAL),1)
 C_SRC += $(SDK11_PATH)/libraries/bootloader_dfu/dfu_transport_ble.c
 C_SRC += $(SDK11_PATH)/ble/ble_services/ble_dfu/ble_dfu.c
 C_SRC += $(SDK11_PATH)/ble/ble_services/ble_dis/ble_dis.c
@@ -195,8 +212,10 @@ C_SRC += $(SDK_PATH)/libraries/util/app_error.c
 C_SRC += $(SDK_PATH)/libraries/util/app_util_platform.c
 C_SRC += $(SDK_PATH)/libraries/crc16/crc16.c
 C_SRC += $(SDK_PATH)/libraries/hci/hci_mem_pool.c
+ifneq ($(GDFU_DUAL),1)
 C_SRC += $(SDK_PATH)/libraries/hci/hci_slip.c
 C_SRC += $(SDK_PATH)/libraries/hci/hci_transport.c
+endif
 C_SRC += $(SDK_PATH)/libraries/util/nrf_assert.c
 
 # UART or USB Serial
