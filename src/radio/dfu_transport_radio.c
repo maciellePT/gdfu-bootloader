@@ -276,6 +276,12 @@ uint32_t dfu_transport_radio_update_start(void)
   // slot is untouched, so an idle target can safely go back to the app.
   uint32_t const entered_ms = board_millis();
   bool upload_attempted = false;
+#if defined(GDFU_DUAL)
+  // Last frame addressed to this target. With no valid app (never had one, or a failed upload
+  // erased it), hand over to the BLE slot after GDFU_DUAL_SLOT_MS of silence, so a board whose
+  // radio upload broke off can still be recovered over Bluetooth.
+  uint32_t last_activity_ms = entered_ms;
+#endif
 
   bool led_advertising = true; // main.c set STATE_GFSK_ADVERTISING before entry
   while (!m_done)
@@ -290,8 +296,8 @@ uint32_t dfu_transport_radio_update_start(void)
       NVIC_SystemReset();
     }
 #if defined(GDFU_DUAL)
-    if (advertising && !upload_attempted && !bootloader_app_is_valid() &&
-        (board_millis() - entered_ms) >= GDFU_DUAL_SLOT_MS)
+    if (advertising && !bootloader_app_is_valid() &&
+        (board_millis() - last_activity_ms) >= GDFU_DUAL_SLOT_MS)
     {
       gdfu_radio_sleep();
       NRF_POWER->GPREGRET = 0xA8;  // DFU_MAGIC_OTA_RESET: BLE OTA slot
@@ -341,6 +347,9 @@ uint32_t dfu_transport_radio_update_start(void)
     {
       continue;
     }
+#if defined(GDFU_DUAL)
+    last_activity_ms = board_millis();
+#endif
 
     if (frame.type == GDFU_PKT_START)
     {
