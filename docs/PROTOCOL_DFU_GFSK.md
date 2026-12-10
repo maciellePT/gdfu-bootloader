@@ -104,6 +104,7 @@ The `BEACON` payload carries this ID. Each board sets `GDFU_BOARD_ID` in `src/bo
 | 6 | `xiao_nrf52840_ble` |
 | 7 | `xiao_nrf52840_ble_sense` |
 | 9 | `black_sky_bridge` |
+| 10 | `wio_tracker_l1` (Seeed Wio Tracker L1 / L1 Pro; proposed) |
 
 ## Sessions, sequence, and offset rules
 

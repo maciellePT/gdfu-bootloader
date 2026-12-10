@@ -63,4 +63,20 @@
 #define UF2_BOARD_ID       "TRACKER L1"
 #define UF2_INDEX_URL      "https://www.seeedstudio.com/"
 
+//--------------------------------------------------------------------+
+// Radio (Seeed Wio-SX1262 module) GFSK DFU - same wiring as the MeshCore/lusoFW variant
+// SPI: SCK P0.30, MOSI P0.28, MISO P0.03, NSS P1.14; RST P1.07, BUSY P1.10, DIO1 P0.07
+// RF switch: DIO2 (set by the HAL) + RXEN = P1.08 (LORA_SW). TCXO on DIO3 at 1.8 V (HAL default).
+//--------------------------------------------------------------------+
+#define SX1262_SPI_INSTANCE   2
+#define SX1262_CS_PIN         _PINNUM(1, 14)
+#define SX1262_RESET_PIN      _PINNUM(1, 7)
+#define SX1262_BUSY_PIN       _PINNUM(1, 10)
+#define SX1262_DIO1_PIN       _PINNUM(0, 7)
+#define SX1262_SCK_PIN        _PINNUM(0, 30)
+#define SX1262_MOSI_PIN       _PINNUM(0, 28)
+#define SX1262_MISO_PIN       _PINNUM(0, 3)
+#define SX1262_RXEN_PIN       _PINNUM(1, 8)
+// No external PA: chip power = output power (10 dBm default, 22 dBm max).
+
 #endif // _TRACKER_L1
