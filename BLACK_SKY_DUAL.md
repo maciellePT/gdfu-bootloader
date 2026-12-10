@@ -17,6 +17,7 @@ To fit in 38 KB, **USB serial DFU is removed** (UF2 drag & drop is kept). The He
 ```
 make BOARD=heltec_t114_dual GFSK_DFU_ENABLED=1 GDFU_DUAL=1 GDFU_PROFILE=1 all   # 433.175 MHz
 make BOARD=heltec_t114_dual GFSK_DFU_ENABLED=1 GDFU_DUAL=1 GDFU_PROFILE=2 all   # 864.1 MHz
+make BOARD=wio_tracker_l1 GFSK_DFU_ENABLED=1 GDFU_DUAL=1 GDFU_PROFILE=2 all
 make BOARD=wiscore_rak4631_board GFSK_DFU_ENABLED=1 GDFU_DUAL=1 GDFU_PROFILE=2 all
 make BOARD=black_sky_bridge GFSK_DFU_ENABLED=1 GDFU_DUAL=1 GDFU_PROFILE=1 all
 ```
@@ -32,8 +33,9 @@ make BOARD=black_sky_bridge GFSK_DFU_ENABLED=1 GDFU_DUAL=1 GDFU_PROFILE=1 all
 ## Boards added
 - `black_sky_bridge` (ID 9)
 - `heltec_t114_dual` (ID 1)
+- `wio_tracker_l1`: GDFU radio pins added, ID 10 (proposed; S140 7.3.0)
 
-Board ID 9 is pending reservation upstream.
+Board IDs 9 and 10 are pending reservation upstream.
 
 Tested on hardware: Heltec T114 433 (BLE + radio, including a production rooftop repeater). RAK4631 DUAL: built but not yet tested.
 
