@@ -1,9 +1,15 @@
 #ifndef GDFU_DUAL_SLOT_MS
 #define GDFU_DUAL_SLOT_MS (5UL * 60UL * 1000UL)
 #endif
+#ifndef GDFU_DUAL_OTA_RADIO_MS
+#define GDFU_DUAL_OTA_RADIO_MS (3UL * 60UL * 1000UL)  // "start ota": radio window before BLE
+#endif
 #include "dfu_transport_radio.h"
 
 #include <stdbool.h>
+#if defined(GDFU_DUAL)
+extern bool _gfsk_ota_chain;
+#endif
 #include <string.h>
 
 #include "app_error.h"
@@ -296,11 +302,19 @@ uint32_t dfu_transport_radio_update_start(void)
       NVIC_SystemReset();
     }
 #if defined(GDFU_DUAL)
+    // Entered via 0xA8 ("start ota"): no proxy session yet -> BLE slot (then back to the app).
+    if (advertising && !upload_attempted && _gfsk_ota_chain &&
+        (board_millis() - entered_ms) >= GDFU_DUAL_OTA_RADIO_MS)
+    {
+      gdfu_radio_sleep();
+      NRF_POWER->GPREGRET = 0x42;  // DFU_MAGIC_BLE_SLOT
+      NVIC_SystemReset();
+    }
     if (advertising && !bootloader_app_is_valid() &&
         (board_millis() - last_activity_ms) >= GDFU_DUAL_SLOT_MS)
     {
       gdfu_radio_sleep();
-      NRF_POWER->GPREGRET = 0xA8;  // DFU_MAGIC_OTA_RESET: BLE OTA slot
+      NRF_POWER->GPREGRET = 0x42;  // DFU_MAGIC_BLE_SLOT (0xA8 would come back to radio)
       NVIC_SystemReset();
     }
 #endif

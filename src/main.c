@@ -112,6 +112,7 @@ extern void tusb_hal_nrf_power_event(uint32_t event);
 #define DFU_MAGIC_SERIAL_ONLY_RESET     0x4e
 #define DFU_MAGIC_UF2_RESET             0x57
 #define DFU_MAGIC_GFSK_RESET            0x47  // GDFU_DUAL: enter GFSK radio DFU ('G')
+#define DFU_MAGIC_BLE_SLOT              0x42  // GDFU_DUAL: BLE OTA slot, then back to the app ('B')
 
 // GDFU_DUAL: both OTA transports are linked; one is picked at runtime.
 #if !defined(GFSK_DFU_ENABLED) || (GFSK_DFU_ENABLED != 1) || defined(GDFU_DUAL)
@@ -155,6 +156,9 @@ bool _sd_inited = false;
 
 #if defined(GDFU_DUAL)
 bool _gfsk_dfu = false;  // true: radio (GFSK) transport, false: BLE transport (when _ota_dfu)
+// GDFU_DUAL r4: entered with 0xA8 (MeshCore "start ota", upstream GDFU convention = radio).
+// Radio first; if no proxy starts a session within GDFU_DUAL_OTA_RADIO_MS, BLE slot, then app.
+bool _gfsk_ota_chain = false;
 #endif
 
 bool is_ota(void) {
@@ -285,7 +289,12 @@ static void check_dfu_mode(void) {
   bool const dfu_skip        = (gpregret == DFU_MAGIC_SKIP);
 #if defined(GDFU_DUAL)
   bool const gfsk_req        = (gpregret == DFU_MAGIC_GFSK_RESET);
-  bool const ble_req         = _ota_dfu;  // 0xA8 / 0xB1 (OTAFIX / MeshCore "start ota")
+  bool const ble_slot_req    = (gpregret == DFU_MAGIC_BLE_SLOT);
+  // 0xA8 (soft reset, e.g. MeshCore "start ota" with a gdfu- bootloader): radio, then BLE.
+  bool const ota_reset_req   = (gpregret == DFU_MAGIC_OTA_RESET);
+  // BLE only: 0xB1 (app jump from an in-app BLE DFU service) or the BLE slot after radio.
+  bool const ble_req         = (gpregret == DFU_MAGIC_OTA_APPJUM) || ble_slot_req;
+  _ota_dfu = _ota_dfu || ble_slot_req;
 #else
   bool const gfsk_req        = false;
 #endif
@@ -362,7 +371,8 @@ static void check_dfu_mode(void) {
     } else {
       // Radio: explicit request ("start gdfu"), or no firmware and nothing else asked (remote
       // recovery starts on the radio). BLE: "start ota" (0xA8/0xB1) or the USER button.
-      _gfsk_dfu = gfsk_req || (!valid_app && !ble_req && !button_dfu);
+      _gfsk_ota_chain = ota_reset_req && !button_dfu;
+      _gfsk_dfu = gfsk_req || _gfsk_ota_chain || (!valid_app && !ble_req && !button_dfu);
       _ota_dfu = true;
       if (_gfsk_dfu) {
         if (_sd_inited) { sd_softdevice_disable(); _sd_inited = false; }
