@@ -78,5 +78,9 @@
 #define SX1262_RXEN_PIN       _PINNUM(0, 17)
 // Radio module on a carrier board (Faketec): run SPI at 2 MHz like RadioLib in the app.
 #define SX1262_SPI_FREQ       NRF_SPIM_FREQ_2M
+// Radio RESET (P0.09) and DIO1 (P0.10) are the NFC pads: release them as GPIO once (UICR
+// NFCPINS, one bit 1->0, then reset), and let RESET float after the reset pulse like RadioLib.
+#define BOARD_NFCT_PINS_AS_GPIOS
+#define SX1262_RESET_RELEASE
 
 #endif // _PROMICRO_NRF52840_H

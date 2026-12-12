@@ -198,6 +198,12 @@ int gdfu_radio_init(void)
   nrf_gpio_pin_clear(SX1262_RESET_PIN);
   nrf_delay_ms(2);
   nrf_gpio_pin_set(SX1262_RESET_PIN);
+#ifdef SX1262_RESET_RELEASE
+  // Release NRESET after the pulse (the SX1262 has an internal pull-up), as RadioLib does.
+  // On boards where RESET and DIO1 sit on the NFC pads (ProMicro: P0.09 / P0.10), a driven
+  // RESET can show up on DIO1 while NFC protection is on, making every TX look "done" at once.
+  nrf_gpio_cfg_input(SX1262_RESET_PIN, NRF_GPIO_PIN_NOPULL);
+#endif
 #ifndef SX1262_RESET_DELAY_MS
 #define SX1262_RESET_DELAY_MS 15
 #endif
