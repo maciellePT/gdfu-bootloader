@@ -146,9 +146,15 @@ int gdfu_radio_init(void)
   if (!s_spi_inited)
   {
 #ifdef SX1262_POWER_EN_PIN
+    // Radio module supply is switched (ProMicro / Faketec: P0.13). In the app it is switched
+    // on long before the first radio command; here the module, its TCXO and the supply
+    // capacitors get a generous settle time.
+#ifndef SX1262_POWER_SETTLE_MS
+#define SX1262_POWER_SETTLE_MS 100
+#endif
     nrf_gpio_cfg_output(SX1262_POWER_EN_PIN);
     nrf_gpio_pin_set(SX1262_POWER_EN_PIN);
-    nrf_delay_ms(10);
+    nrf_delay_ms(SX1262_POWER_SETTLE_MS);
 #endif
 #ifdef SX1262_RXEN_PIN
     nrf_gpio_cfg_output(SX1262_RXEN_PIN);
@@ -190,15 +196,43 @@ int gdfu_radio_init(void)
   uint8_t standby[2] = { SX1262_SET_STANDBY, 0x00 };
   if (cmd_write(standby, sizeof(standby)) != 0) return -1;
 
+#ifdef SX1262_POWER_EN_PIN
+  // Switched supply: make sure the SX1262 really answers before configuring it. An unpowered
+  // or unresponsive module would otherwise pass every write (BUSY reads low) and the
+  // bootloader would sit in GFSK mode deaf and mute. Register 0x0740 (LoRa sync word MSB)
+  // reads 0x14 after reset. On failure the caller gives up and returns to the app.
+  {
+    uint8_t rd[3] = { SX1262_READ_REGISTER, 0x07, 0x40 };
+    uint8_t rsp[2] = { 0 };
+    if (cmd_read(rd, sizeof(rd), rsp, sizeof(rsp)) != 0 || rsp[1] != 0x14) return -1;
+  }
+#endif
+
   uint8_t tcxo[5] = { SX1262_SET_DIO3_AS_TCXO, 0x02, 0x00, 0x01, 0x40 };
   if (cmd_write(tcxo, sizeof(tcxo)) != 0) return -1;
 
   uint8_t rfsw[2] = { SX1262_SET_DIO2_AS_RF_SWITCH, 0x01 };
   if (cmd_write(rfsw, sizeof(rfsw)) != 0) return -1;
 
+#ifdef SX1262_POWER_EN_PIN
+  // The XOSC start error from power-up (before DIO3 enabled the TCXO) is expected: clear it,
+  // recalibrate with the TCXO running, then require it to stay clear.
+  {
+    uint8_t clr[3] = { 0x07, 0x00, 0x00 };   // ClearDeviceErrors
+    cmd_write(clr, sizeof(clr));
+  }
+#endif
   uint8_t cal[2] = { SX1262_CALIBRATE, 0x7F };
   cmd_write(cal, sizeof(cal));
   nrf_delay_ms(5);
+#ifdef SX1262_POWER_EN_PIN
+  {
+    uint8_t ge[1] = { 0x17 };                // GetDeviceErrors: status, errMSB, errLSB
+    uint8_t rsp[3] = { 0 };
+    if (cmd_read(ge, sizeof(ge), rsp, sizeof(rsp)) != 0) return -1;
+    if (rsp[2] & 0x20) return -1;            // XOSC_START_ERR: TCXO not running
+  }
+#endif
 
   /* CalibrateImage per datasheet table 9-2 */
 #if GDFU_FREQUENCY_HZ > 900000000u
