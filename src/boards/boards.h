@@ -100,6 +100,7 @@ void led_pwm_teardown(void);
 void led_pwm_disable(uint32_t led_index);
 void led_pwm_enable(uint32_t led_index);
 void led_state(uint32_t state);
+void led_blink_code(uint8_t n, uint8_t rounds);
 void led_tick(void);
 
 //--------------------------------------------------------------------+

@@ -141,8 +141,18 @@ static void front_end_rx(bool on)
 #endif
 }
 
+#ifndef SX1262_SPI_FREQ
+#define SX1262_SPI_FREQ NRF_SPIM_FREQ_8M
+#endif
+
+// Why the last gdfu_radio_init() failed (shown as an LED blink code by the transport):
+// 1 = no answer (BUSY stuck / SPI), 2 = wrong register value, 3 = TCXO/XOSC error (non-fatal),
+// 4 = a configuration write failed.
+uint8_t gdfu_radio_fail_code;
+
 int gdfu_radio_init(void)
 {
+  gdfu_radio_fail_code = 0;
   if (!s_spi_inited)
   {
 #ifdef SX1262_POWER_EN_PIN
@@ -174,7 +184,7 @@ int gdfu_radio_init(void)
       .ss_pin = NRFX_SPIM_PIN_NOT_USED,
       .irq_priority = 7,
       .orc = 0xFF,
-      .frequency = NRF_SPIM_FREQ_8M,
+      .frequency = SX1262_SPI_FREQ,
       .mode = NRF_SPIM_MODE_0,
       .bit_order = NRF_SPIM_BIT_ORDER_MSB_FIRST,
     };
@@ -192,9 +202,10 @@ int gdfu_radio_init(void)
 #define SX1262_RESET_DELAY_MS 15
 #endif
   nrf_delay_ms(SX1262_RESET_DELAY_MS);
+  if (wait_busy(100000) != 0) { gdfu_radio_fail_code = 1; return -1; }
 
   uint8_t standby[2] = { SX1262_SET_STANDBY, 0x00 };
-  if (cmd_write(standby, sizeof(standby)) != 0) return -1;
+  if (cmd_write(standby, sizeof(standby)) != 0) { gdfu_radio_fail_code = 1; return -1; }
 
 #ifdef SX1262_POWER_EN_PIN
   // Switched supply: make sure the SX1262 really answers before configuring it. An unpowered
@@ -204,7 +215,8 @@ int gdfu_radio_init(void)
   {
     uint8_t rd[3] = { SX1262_READ_REGISTER, 0x07, 0x40 };
     uint8_t rsp[2] = { 0 };
-    if (cmd_read(rd, sizeof(rd), rsp, sizeof(rsp)) != 0 || rsp[1] != 0x14) return -1;
+    if (cmd_read(rd, sizeof(rd), rsp, sizeof(rsp)) != 0) { gdfu_radio_fail_code = 1; return -1; }
+    if (rsp[1] != 0x14) { gdfu_radio_fail_code = 2; return -1; }
   }
 #endif
 
@@ -229,8 +241,8 @@ int gdfu_radio_init(void)
   {
     uint8_t ge[1] = { 0x17 };                // GetDeviceErrors: status, errMSB, errLSB
     uint8_t rsp[3] = { 0 };
-    if (cmd_read(ge, sizeof(ge), rsp, sizeof(rsp)) != 0) return -1;
-    if (rsp[2] & 0x20) return -1;            // XOSC_START_ERR: TCXO not running
+    if (cmd_read(ge, sizeof(ge), rsp, sizeof(rsp)) != 0) { gdfu_radio_fail_code = 1; return -1; }
+    if (rsp[2] & 0x20) gdfu_radio_fail_code = 3;   // XOSC_START_ERR: reported, not fatal
   }
 #endif
 

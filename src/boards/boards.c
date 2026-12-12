@@ -378,6 +378,7 @@ static uint32_t secondary_cycle_length;
 #define GFSK_LED_UNIT_MS 100u
 #define GFSK_LED_CYCLE_MS (16u * GFSK_LED_UNIT_MS)
 static bool gfsk_led_pattern;
+static volatile bool s_led_override;   // led_blink_code() owns the LED
 
 uint32_t board_millis(void) {
   return _systick_count;
@@ -385,6 +386,7 @@ uint32_t board_millis(void) {
 
 void led_tick(void) {
   uint32_t millis = _systick_count;
+  if (s_led_override) return;
 
 #if defined(GFSK_DFU_ENABLED) && (GFSK_DFU_ENABLED == 1)
   if (gfsk_led_pattern) {
@@ -961,3 +963,21 @@ static void tft_controller_init(void) {
 }
 
 #endif
+// Diagnostic blink code on the primary LED: n blinks, pause, repeated `rounds` times.
+// Used by the GFSK transport when the radio fails to start (see gdfu_radio_fail_code).
+void led_blink_code(uint8_t n, uint8_t rounds) {
+  s_led_override = true;
+  for (uint8_t r = 0; r < rounds; r++) {
+    for (uint8_t i = 0; i < n; i++) {
+#if LED_STATE_ON == 1
+      led_pwm_duty_cycle(LED_PRIMARY, 0xffu); NRFX_DELAY_US(300000);
+      led_pwm_duty_cycle(LED_PRIMARY, 0u);    NRFX_DELAY_US(300000);
+#else
+      led_pwm_duty_cycle(LED_PRIMARY, 0u);    NRFX_DELAY_US(300000);
+      led_pwm_duty_cycle(LED_PRIMARY, 0xffu); NRFX_DELAY_US(300000);
+#endif
+    }
+    NRFX_DELAY_US(1500000);
+  }
+  s_led_override = false;
+}

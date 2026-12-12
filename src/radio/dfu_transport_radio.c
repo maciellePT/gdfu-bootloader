@@ -261,12 +261,17 @@ static void send_beacon(uint32_t target_id)
   }
 }
 
+extern uint8_t gdfu_radio_fail_code;
+
 uint32_t dfu_transport_radio_update_start(void)
 {
   if (gdfu_radio_init() != 0)
   {
+    // Radio did not start: show why on the LED (3 rounds), then give up (back to the app).
+    led_blink_code(gdfu_radio_fail_code ? gdfu_radio_fail_code : 4, 3);
     return NRF_ERROR_INTERNAL;
   }
+  if (gdfu_radio_fail_code == 3) led_blink_code(3, 1);   // TCXO warning, carry on
 
   uint32_t target_id = get_target_id();
   gdfu_session_init(&m_session, target_id);

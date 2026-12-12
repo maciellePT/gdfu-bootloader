@@ -76,5 +76,7 @@
 #define SX1262_MISO_PIN       _PINNUM(0, 2)
 #define SX1262_POWER_EN_PIN   _PINNUM(0, 13)
 #define SX1262_RXEN_PIN       _PINNUM(0, 17)
+// Radio module on a carrier board (Faketec): run SPI at 2 MHz like RadioLib in the app.
+#define SX1262_SPI_FREQ       NRF_SPIM_FREQ_2M
 
 #endif // _PROMICRO_NRF52840_H
